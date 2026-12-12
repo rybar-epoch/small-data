@@ -1,0 +1,107 @@
+#cloud-config
+# Boot configuration for the small-data VM (Container-Optimized OS), rendered
+# by main.tf. On this OS /etc is reset at every boot and cloud-init runs again,
+# so everything below is reapplied each time.
+
+bootcmd:
+  # The data disk: format it the first time only (blkid finds no filesystem),
+  # then mount it.
+  - blkid /dev/disk/by-id/google-data || mkfs.ext4 -m 0 -E lazy_itable_init=0,lazy_journal_init=0,discard /dev/disk/by-id/google-data
+  - mkdir -p /mnt/disks/data
+  - mountpoint -q /mnt/disks/data || mount -o discard,defaults /dev/disk/by-id/google-data /mnt/disks/data
+  - mkdir -p /mnt/disks/data/postgres /mnt/disks/data/caddy
+
+write_files:
+  - path: /etc/small-data/postgres.env
+    permissions: "0600"
+    content: |
+      POSTGRES_USER=small-data
+      POSTGRES_PASSWORD=${postgres_password}
+      POSTGRES_DB=small-data
+
+  - path: /etc/small-data/app.env
+    permissions: "0600"
+    content: |
+      COUNTER_STORE=postgres
+      DATABASE_URL=postgres://small-data:${postgres_password}@localhost:5432/small-data
+      PORT=3000
+
+  - path: /etc/small-data/Caddyfile
+    permissions: "0644"
+    content: |
+      ${domain} {
+        # The app serves HTTPS with a self-signed certificate (STYLE.md:
+        # "Always serve HTTPS"). Skipping verification is safe here because
+        # the connection never leaves the VM's loopback interface.
+        reverse_proxy https://127.0.0.1:3000 {
+          transport http {
+            tls_insecure_skip_verify
+          }
+        }
+      }
+
+  - path: /etc/systemd/system/postgres.service
+    permissions: "0644"
+    content: |
+      [Unit]
+      Description=PostgreSQL
+      Requires=docker.service
+      After=docker.service
+
+      [Service]
+      ExecStartPre=-/usr/bin/docker rm -f postgres
+      ExecStart=/usr/bin/docker run --rm --name postgres --network host \
+        --env-file /etc/small-data/postgres.env \
+        -v /mnt/disks/data/postgres:/var/lib/postgresql \
+        postgres:18-alpine -c listen_addresses=localhost
+      ExecStop=/usr/bin/docker stop postgres
+      Restart=always
+      RestartSec=5
+
+  - path: /etc/systemd/system/small-data.service
+    permissions: "0644"
+    content: |
+      [Unit]
+      Description=small-data server
+      Requires=docker.service postgres.service
+      After=docker.service postgres.service
+
+      [Service]
+      # Root's home is read-only on Container-Optimized OS; docker keeps its
+      # registry credentials here instead.
+      Environment=HOME=/home/cloudservice
+      ExecStartPre=/usr/bin/docker-credential-gcr configure-docker --registries ${registry}
+      # Pull on every start, so `systemctl restart small-data` deploys a newly
+      # pushed image. If the pull fails, run the image already here.
+      ExecStartPre=-/usr/bin/docker pull ${image}
+      ExecStartPre=-/usr/bin/docker rm -f small-data
+      ExecStart=/usr/bin/docker run --rm --name small-data --network host \
+        --env-file /etc/small-data/app.env \
+        ${image}
+      ExecStop=/usr/bin/docker stop small-data
+      # Also covers Postgres not accepting connections yet at boot: the server
+      # exits if it can't connect, and is started again.
+      Restart=always
+      RestartSec=5
+
+  - path: /etc/systemd/system/caddy.service
+    permissions: "0644"
+    content: |
+      [Unit]
+      Description=Caddy (TLS and HTTP/2 in front of small-data)
+      Requires=docker.service
+      After=docker.service
+
+      [Service]
+      ExecStartPre=-/usr/bin/docker rm -f caddy
+      ExecStart=/usr/bin/docker run --rm --name caddy --network host \
+        -v /etc/small-data/Caddyfile:/etc/caddy/Caddyfile:ro \
+        -v /mnt/disks/data/caddy:/data \
+        caddy:2
+      ExecStop=/usr/bin/docker stop caddy
+      Restart=always
+      RestartSec=5
+
+runcmd:
+  - systemctl daemon-reload
+  - systemctl start postgres.service small-data.service caddy.service

@@ -30,3 +30,10 @@ rustc-ice-*.txt
 
 # Self-signed development certificate, created by the server on first run
 /.dev-certs
+
+# Terraform working files and state. State holds the database password: keep
+# it out of git.
+/terraform/.terraform/
+/terraform/*.tfstate
+/terraform/*.tfstate.*
+/terraform/terraform.tfvars

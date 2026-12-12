@@ -21,6 +21,8 @@ hand-format around it. Tests need the local database running
 askama.toml            template search path: src/routes
 build.rs               rebuilds when migrations/ changes
 compose.yaml           local development database
+Dockerfile             production image
+terraform/             Google Cloud deployment (see README.md, "Deploying")
 .cargo/config.toml     DATABASE_URL for the local database
 migrations/            SQL migrations, applied at startup
 src/

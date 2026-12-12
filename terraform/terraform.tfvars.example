@@ -1,0 +1,7 @@
+# Copy to terraform.tfvars (gitignored) and fill in.
+project_id = "my-project-id"
+
+# Optional. Defaults: us-central1 / us-central1-a, and <ip>.sslip.io.
+# region = "us-central1"
+# zone   = "us-central1-a"
+# domain = "small-data.example.com"
