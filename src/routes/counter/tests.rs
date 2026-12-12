@@ -5,13 +5,14 @@ use axum::{
     http::{Request, StatusCode, header},
 };
 use http_body_util::BodyExt;
+use sqlx::PgPool;
 use tower::ServiceExt;
 
 use crate::test_support::{app, send};
 
-#[tokio::test]
-async fn increment_returns_no_content_and_updates_page() {
-    let app = app();
+#[sqlx::test]
+async fn increment_returns_no_content_and_updates_page(db: PgPool) {
+    let app = app(db).await;
 
     let (status, body) = send(&app, "POST", "/counter/increment").await;
     assert_eq!(status, StatusCode::NO_CONTENT);
@@ -22,15 +23,15 @@ async fn increment_returns_no_content_and_updates_page() {
     assert!(body.contains("Hello, World 2!"));
 }
 
-#[tokio::test]
-async fn increment_rejects_get() {
-    let (status, _) = send(&app(), "GET", "/counter/increment").await;
+#[sqlx::test]
+async fn increment_rejects_get(db: PgPool) {
+    let (status, _) = send(&app(db).await, "GET", "/counter/increment").await;
     assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED);
 }
 
-#[tokio::test]
-async fn events_sends_current_greeting_then_each_change() {
-    let app = app();
+#[sqlx::test]
+async fn events_sends_current_greeting_then_each_change(db: PgPool) {
+    let app = app(db).await;
     let request = Request::get("/counter/events").body(Body::empty()).unwrap();
     let response = app.clone().oneshot(request).await.unwrap();
 

@@ -1,3 +1,4 @@
+mod db;
 mod error;
 mod routes;
 mod state;
@@ -19,7 +20,16 @@ async fn main() {
     };
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
 
-    let app = routes::router(AppState::default());
+    let database_url = std::env::var("DATABASE_URL")
+        .expect("DATABASE_URL must be set (`cargo run` sets it for the local database)");
+    let db = db::connect(&database_url)
+        .await
+        .unwrap_or_else(|e| panic!("failed to connect to the database and migrate it: {e}"));
+    let state = AppState::new(db)
+        .await
+        .unwrap_or_else(|e| panic!("failed to load initial state from the database: {e}"));
+
+    let app = routes::router(state);
     let tls = tls::config().await;
 
     println!("Listening on https://localhost:{port}");

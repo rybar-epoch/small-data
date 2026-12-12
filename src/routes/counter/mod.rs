@@ -10,7 +10,7 @@ use axum::{
 };
 use tokio_stream::{Stream, StreamExt, wrappers::WatchStream};
 
-use crate::state::AppState;
+use crate::{db, error::AppError, state::AppState};
 
 #[cfg(test)]
 mod tests;
@@ -26,7 +26,7 @@ pub fn router() -> Router<AppState> {
 #[derive(Template)]
 #[template(path = "counter/greeting.html")]
 pub struct GreetingTemplate {
-    pub count: u64,
+    pub count: i64,
 }
 
 /// POST /counter/increment : add one to N.
@@ -34,9 +34,18 @@ pub struct GreetingTemplate {
 /// Returns no content: every page, including the one that sent this request,
 /// gets the new greeting from `events`. A single source of updates means they
 /// arrive in order, so a slow response can't overwrite a newer value.
-async fn increment(State(state): State<AppState>) -> StatusCode {
-    state.counter.send_modify(|n| *n += 1);
-    StatusCode::NO_CONTENT
+async fn increment(State(state): State<AppState>) -> Result<StatusCode, AppError> {
+    let count = db::counter::increment(&state.db).await?;
+    // Concurrent increments can finish out of order: never replace a newer
+    // value with an older one.
+    state.counter.send_if_modified(|latest| {
+        let newer = count > *latest;
+        if newer {
+            *latest = count;
+        }
+        newer
+    });
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// GET /counter/events : SSE stream of `greeting` events.

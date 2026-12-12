@@ -2,13 +2,15 @@
 
 use axum::{Router, body::Body, http::Request, http::StatusCode};
 use http_body_util::BodyExt;
+use sqlx::PgPool;
 use tower::ServiceExt;
 
 use crate::{routes, state::AppState};
 
-/// A fresh app with its own state, as `main` builds it.
-pub fn app() -> Router {
-    routes::router(AppState::default())
+/// An app using `db`, as `main` builds it. Tests get `db` from
+/// `#[sqlx::test]`: a fresh, migrated database for each test.
+pub async fn app(db: PgPool) -> Router {
+    routes::router(AppState::new(db).await.unwrap())
 }
 
 /// Send one request to `app` and return the status and body text.

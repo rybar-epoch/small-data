@@ -12,15 +12,23 @@ cargo test
 ```
 
 All three must pass. Formatting is whatever `cargo fmt` produces; don't
-hand-format around it.
+hand-format around it. Tests need the local database running
+(`docker compose up -d`).
 
 ## Project layout
 
 ```
 askama.toml            template search path: src/routes
+build.rs               rebuilds when migrations/ changes
+compose.yaml           local development database
+.cargo/config.toml     DATABASE_URL for the local database
+migrations/            SQL migrations, applied at startup
 src/
   main.rs              startup only: read config, build the router, serve
   tls.rs               HTTPS certificate loading (see "Live updates")
+  db/
+    mod.rs             connect() and the embedded migrations
+    <table>.rs         every query on one table
   state.rs             AppState, shared by every request
   error.rs             AppError, returned by every fallible handler
   test_support.rs      helpers for route tests
@@ -178,13 +186,55 @@ with server-sent events through the htmx SSE extension.
   `static`s. Every field is cheap to clone (wrap owned data in `Arc`) and has
   a doc comment.
 - Handlers take `State<AppState>`, not individual fields.
+- Persistent data lives in the database. A value kept in `AppState` as well
+  (like the counter, for live updates) is a copy: write to the database
+  first, then update the copy.
+
+## Database
+
+The app uses PostgreSQL through [sqlx](https://docs.rs/sqlx).
+
+### Queries
+
+- **All SQL lives in `src/db/`**, in one module per table, named after the
+  table (`src/db/counter.rs` for `counter`). Handlers call these functions
+  and never contain SQL.
+- **Each query is a function** taking `&PgPool` and returning
+  `Result<_, sqlx::Error>`. Name it for what it does (`get`, `increment`,
+  `list_by_folder`), not for the SQL it runs.
+- **Pass values as bind parameters** (`$1`, `.bind(value)`). Never put values
+  into SQL with `format!` or string concatenation.
+- **Make each change one statement where you can** (`UPDATE ... RETURNING`),
+  so concurrent requests can't interleave between a read and a write. When
+  that's not possible, use a transaction.
+- Queries are checked at runtime, not compile time, so builds don't need a
+  database. Every query function has a test in its module.
+
+### Migrations
+
+Schema changes are SQL files in `migrations/`, applied in order when the app
+starts, much as Flyway does. Each applied migration is recorded with a
+checksum in `_sqlx_migrations`.
+
+- **Name files `NNNN_description.sql`**: a four-digit number one higher than
+  the last, then what it does in snake_case
+  (`0002_create_tickets.sql`).
+- **Never edit, rename or delete a migration once it's on `main`.** The app
+  refuses to start if an applied migration's checksum has changed. To change
+  the schema, add a new migration.
+- **One logical change per migration**, with a comment at the top saying why.
+- Migrations only go forwards: there are no down migrations. To undo one,
+  write a new migration that reverses it.
 
 ## Tests
 
 - **Every route has at least one test**, in its resource's `tests.rs`.
-- **Test through the router**: build the app with `test_support::app()` and
+- **Test through the router**: build the app with `test_support::app(db)` and
   send requests with `test_support::send()`. Assert on the status and the
   HTML returned.
+- **Use `#[sqlx::test]` for anything that touches the database.** It gives
+  each test its own new database with every migration applied, so tests
+  don't share data and can run in parallel.
 - Name tests for the behaviour they check:
   `increment_returns_updated_fragment`, not `test_increment`.
 
