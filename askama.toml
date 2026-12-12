@@ -1,0 +1,3 @@
+# Templates live next to the route code that uses them (see STYLE.md).
+[general]
+dirs = ["src/routes"]

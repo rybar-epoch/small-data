@@ -1,0 +1,165 @@
+# Rosaline coding style guide
+
+How code in this repository is laid out and written. If code and guide
+disagree, fix one of them in the same change.
+
+## Before every commit
+
+```sh
+cargo fmt
+cargo clippy --all-targets -- -D warnings
+cargo test
+```
+
+All three must pass. Formatting is whatever `cargo fmt` produces; don't
+hand-format around it.
+
+## Project layout
+
+```
+askama.toml            template search path: src/routes
+src/
+  main.rs              startup only: read config, build the router, serve
+  state.rs             AppState, shared by every request
+  error.rs             AppError, returned by every fallible handler
+  test_support.rs      helpers for route tests
+  routes/
+    mod.rs             merges every resource's router
+    <resource>/
+      mod.rs           router(), handlers, template structs
+      *.html           this resource's templates
+      tests.rs         this resource's tests
+      ...              anything else only this resource uses (e.g. assets)
+```
+
+## Routes
+
+### One directory per resource
+
+Every route belongs to exactly one **resource**, and every resource has its
+own directory under `src/routes/`.
+
+- **The directory name is the URL's first path segment**, in snake_case:
+  `/tickets`, `/tickets/{id}` and `/tickets/{id}/edit` all live in
+  `src/routes/tickets/`. The one exception is `/`, which lives in `home/`.
+- **Everything the resource needs lives in its directory**: handlers,
+  templates, tests, and files it serves. If only one resource uses it, it goes
+  in that resource's directory.
+- **When `mod.rs` grows too big to read comfortably**, split it into more files
+  inside the same directory (e.g. `show.rs`, `edit.rs`), declared from
+  `mod.rs`. Don't move code out of the directory.
+
+### The module interface
+
+Each resource's `mod.rs`:
+
+- exposes `pub fn router() -> Router<AppState>`;
+- registers **full paths** (`"/tickets/{id}"`, not `nest`), so you can find
+  the handler for a URL by searching for it;
+- keeps handlers private (`async fn`, no `pub`);
+- documents each handler with its method and path: `/// GET /tickets/{id} : ...`.
+
+`src/routes/mod.rs` declares every resource module and merges its router.
+Keep both lists in alphabetical order.
+
+### Between resources
+
+A resource uses another only through items that resource has made `pub` in
+its `mod.rs`: usually a fragment template struct (see
+[Composing fragments](#composing-fragments)). Don't reach into another
+resource's private items or its files.
+
+### Naming handlers
+
+Name handlers after what they do, using these names where they fit:
+
+| Name      | Method and path          | Returns               |
+|-----------|--------------------------|-----------------------|
+| `page`    | `GET /` (home only)      | full page             |
+| `index`   | `GET /tickets`           | full page             |
+| `show`    | `GET /tickets/{id}`      | full page             |
+| `create`  | `POST /tickets`          | fragment or redirect  |
+| `update`  | `POST /tickets/{id}`     | fragment              |
+| `delete`  | `DELETE /tickets/{id}`   | fragment or empty     |
+
+Other actions take a verb named after the path segment, as in
+`POST /counter/increment` → `increment`.
+
+## Templates
+
+- **All HTML is in askama templates.** Never build HTML with `format!` or
+  string concatenation: askama HTML-escapes values and checks templates at
+  compile time.
+- **Templates sit in their resource's directory**, and are referenced
+  relative to `src/routes`: `#[template(path = "tickets/show.html")]`.
+- **Name files after what they render**: `page.html` / `index.html` /
+  `show.html` for full pages, a noun for fragments (`greeting.html`,
+  `ticket_row.html`).
+- **Name the struct after the file**: `show.html` → `ShowTemplate`,
+  `greeting.html` → `GreetingTemplate`.
+
+### Composing fragments
+
+When a page includes a fragment that a handler also returns on its own, make
+the fragment's template struct `pub`, embed it as a field, and render it
+with `|safe`:
+
+```rust
+#[derive(Template)]
+#[template(path = "home/page.html")]
+struct PageTemplate {
+    greeting: GreetingTemplate, // from crate::routes::counter
+}
+```
+
+```html
+{{ greeting|safe }}
+```
+
+`|safe` is only for fields that are template structs, which escape their own
+values. Never use it on a plain string.
+
+## htmx
+
+- **Page vs fragment:** a `GET` that a browser navigates to returns a full
+  page. A request made by htmx returns only the fragment it replaces.
+- **Methods:** `GET` must not change state. Use `POST` for changes (or `PUT` /
+  `DELETE` where it's clearer).
+- **Swap targets:** a fragment's root element carries the `id` that htmx
+  targets, and the trigger uses `hx-swap="outerHTML"`, so swapping the same
+  fragment in again keeps working.
+- **htmx itself** is vendored in `src/routes/assets/` and embedded in the
+  binary. Pages load it from `/assets/htmx.min.js`. To upgrade, replace the
+  file, update the version comment in `assets/mod.rs`, and give the version
+  in the commit message. Don't load scripts from CDNs.
+
+## Handlers and errors
+
+- **Fallible handlers return `Result<T, AppError>`** and use `?`. Add a
+  variant to `AppError` for each new kind of failure, mapped to a status code.
+- **No `unwrap`, `expect` or `panic!` in request handling.** They're allowed
+  at startup in `main.rs` (with a message saying what failed) and in tests.
+- **Don't show internal errors to the client.** Log the details, return a
+  generic message.
+
+## State
+
+- Shared state lives in `AppState` (`src/state.rs`), never in globals or
+  `static`s. Every field is cheap to clone (wrap owned data in `Arc`) and has
+  a doc comment.
+- Handlers take `State<AppState>`, not individual fields.
+
+## Tests
+
+- **Every route has at least one test**, in its resource's `tests.rs`.
+- **Test through the router**: build the app with `test_support::app()` and
+  send requests with `test_support::send()`. Assert on the status and the
+  HTML returned.
+- Name tests for the behaviour they check:
+  `increment_returns_updated_fragment`, not `test_increment`.
+
+## Comments
+
+- Each module starts with a `//!` line naming the paths it serves.
+- Comments explain *why*, not *what*. Doc comments (`///`) on every `pub`
+  item.

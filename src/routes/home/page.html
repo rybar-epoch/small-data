@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Rosaline</title>
+  <script src="/assets/htmx.min.js"></script>
+</head>
+<body>
+  {{ greeting|safe }}
+  <button hx-post="/counter/increment" hx-target="#greeting" hx-swap="outerHTML">Increment</button>
+</body>
+</html>
