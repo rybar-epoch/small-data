@@ -17,6 +17,16 @@ pub async fn increment(db: &PgPool) -> Result<i64, sqlx::Error> {
         .await
 }
 
+/// Lock the counter row until `tx` ends, so any `increment` meanwhile has to
+/// wait. For tests that need an increment to be in progress.
+#[cfg(test)]
+pub async fn lock(tx: &mut sqlx::PgTransaction<'_>) -> Result<(), sqlx::Error> {
+    sqlx::query("SELECT 1 FROM counter WHERE id = 1 FOR UPDATE")
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use sqlx::PgPool;

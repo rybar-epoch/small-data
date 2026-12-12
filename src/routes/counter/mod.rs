@@ -34,17 +34,25 @@ pub struct GreetingTemplate {
 /// Returns no content: every page, including the one that sent this request,
 /// gets the new greeting from `events`. A single source of updates means they
 /// arrive in order, so a slow response can't overwrite a newer value.
+///
+/// The work runs in its own task. If the client disconnects, the server
+/// cancels this handler, but the task carries on: otherwise the UPDATE could
+/// commit while the cancelled handler never publishes the new value.
 async fn increment(State(state): State<AppState>) -> Result<StatusCode, AppError> {
-    let count = db::counter::increment(&state.db).await?;
-    // Concurrent increments can finish out of order: never replace a newer
-    // value with an older one.
-    state.counter.send_if_modified(|latest| {
-        let newer = count > *latest;
-        if newer {
-            *latest = count;
-        }
-        newer
-    });
+    tokio::spawn(async move {
+        let count = db::counter::increment(&state.db).await?;
+        // Concurrent increments can finish out of order: never replace a
+        // newer value with an older one.
+        state.counter.send_if_modified(|latest| {
+            let newer = count > *latest;
+            if newer {
+                *latest = count;
+            }
+            newer
+        });
+        Ok::<_, AppError>(())
+    })
+    .await??;
     Ok(StatusCode::NO_CONTENT)
 }
 

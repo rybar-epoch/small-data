@@ -179,6 +179,13 @@ with server-sent events through the htmx SSE extension.
   at startup in `main.rs` (with a message saying what failed) and in tests.
 - **Don't show internal errors to the client.** Log the details, return a
   generic message.
+- **Handlers can be cancelled at any `.await`.** When a client disconnects,
+  the server drops the handler's future, and code after the current `.await`
+  never runs. If a handler makes a change and then has to do something else
+  for the change to be complete (such as publishing it to live updates), run
+  both steps in `tokio::spawn` and await the task: a spawned task finishes
+  even if the handler is dropped. Test it as
+  `increment_completes_even_if_the_client_disconnects` does.
 
 ## State
 

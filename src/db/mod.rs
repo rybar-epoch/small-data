@@ -20,3 +20,14 @@ pub async fn connect(url: &str) -> Result<PgPool, sqlx::Error> {
     MIGRATOR.run(&pool).await?;
     Ok(pool)
 }
+
+/// How many connections to this database are waiting for a lock.
+#[cfg(test)]
+pub async fn waiting_on_locks(db: &PgPool) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM pg_stat_activity \
+         WHERE datname = current_database() AND wait_event_type = 'Lock'",
+    )
+    .fetch_one(db)
+    .await
+}
