@@ -3,16 +3,16 @@ services:
   db:
     image: postgres:18-alpine
     environment:
-      POSTGRES_USER: rosaline
-      POSTGRES_PASSWORD: rosaline
-      POSTGRES_DB: rosaline
+      POSTGRES_USER: small-data
+      POSTGRES_PASSWORD: small-data
+      POSTGRES_DB: small-data
     ports:
       # Not 5432, to avoid clashing with other local Postgres servers.
       - "127.0.0.1:5433:5432"
     volumes:
       - db-data:/var/lib/postgresql
     healthcheck:
-      test: ["CMD", "pg_isready", "-U", "rosaline"]
+      test: ["CMD", "pg_isready", "-U", "small-data"]
       interval: 2s
       timeout: 5s
       retries: 15

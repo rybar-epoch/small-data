@@ -1,4 +1,4 @@
-# Rosaline coding style guide
+# small-data coding style guide
 
 How code in this repository is laid out and written. If code and guide
 disagree, fix one of them in the same change.

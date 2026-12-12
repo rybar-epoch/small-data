@@ -1,4 +1,4 @@
 [env]
 # The local development database from compose.yaml, used by `cargo run` and
 # `cargo test`. A DATABASE_URL already set in the environment takes priority.
-DATABASE_URL = "postgres://rosaline:rosaline@localhost:5433/rosaline"
+DATABASE_URL = "postgres://small-data:small-data@localhost:5433/small-data"

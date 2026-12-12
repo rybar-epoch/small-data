@@ -1,4 +1,4 @@
-# rosaline
+# small-data
 A Basic Ticket Aplication With Folders And Related Tickets
 
 ## Running locally
