@@ -23,7 +23,7 @@ async fn increment_returns_no_content_and_updates_page(db: PgPool) {
 
     send(&app, "POST", "/counter/increment").await;
     let (_, body) = send(&app, "GET", "/").await;
-    assert!(body.contains("Hello, World 2!"));
+    assert!(body.contains("here is your data! 2!"));
 }
 
 #[tokio::test]
@@ -35,7 +35,20 @@ async fn increment_with_memory_store_updates_page() {
 
     send(&app, "POST", "/counter/increment").await;
     let (_, body) = send(&app, "GET", "/").await;
-    assert!(body.contains("Hello, World 2!"));
+    assert!(body.contains("here is your data! 2!"));
+}
+
+/// Pages must follow N from its maximum back to 0, not stay at the maximum.
+#[sqlx::test]
+async fn increment_wraps_from_max_to_zero_and_updates_page(db: PgPool) {
+    db::counter::set(&db, i64::MAX).await.unwrap();
+    let app = app(db).await;
+    let (_, body) = send(&app, "GET", "/").await;
+    assert!(body.contains(&format!("here is your data! {}!", i64::MAX)));
+
+    send(&app, "POST", "/counter/increment").await;
+    let (_, body) = send(&app, "GET", "/").await;
+    assert!(body.contains("here is your data! 0!"));
 }
 
 #[sqlx::test]
@@ -68,11 +81,11 @@ async fn events_sends_current_greeting_then_each_change(db: PgPool) {
 
     assert_eq!(
         next_event().await,
-        "event: greeting\ndata: <h1 id=\"greeting\">Hello, World 0!</h1>\n\n"
+        "event: greeting\ndata: <h1 id=\"greeting\">Welcome to <code>small-data</code>, here is your data! 0!</h1>\n\n"
     );
 
     send(&app, "POST", "/counter/increment").await;
-    assert!(next_event().await.contains("Hello, World 1!"));
+    assert!(next_event().await.contains("here is your data! 1!"));
 }
 
 /// If a client disconnects while its increment is in progress, the server
@@ -112,7 +125,7 @@ async fn increment_completes_even_if_the_client_disconnects(db: PgPool) {
     let caught_up = tokio::time::timeout(Duration::from_secs(5), async {
         loop {
             let (_, body) = send(&app, "GET", "/").await;
-            if body.contains("Hello, World 1!") {
+            if body.contains("here is your data! 1!") {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(10)).await;

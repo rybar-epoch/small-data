@@ -10,7 +10,7 @@ use axum::{
 };
 use tokio_stream::{Stream, StreamExt, wrappers::WatchStream};
 
-use crate::{error::AppError, state::AppState};
+use crate::{counter_store, error::AppError, state::AppState};
 
 #[cfg(test)]
 mod tests;
@@ -29,7 +29,7 @@ pub struct GreetingTemplate {
     pub count: i64,
 }
 
-/// POST /counter/increment : add one to N.
+/// POST /counter/increment : add one to N, wrapping from `i64::MAX` to 0.
 ///
 /// Returns no content: every page, including the one that sent this request,
 /// gets the new greeting from `events`. A single source of updates means they
@@ -44,7 +44,7 @@ async fn increment(State(state): State<AppState>) -> Result<StatusCode, AppError
         // Concurrent increments can finish out of order: never replace a
         // newer value with an older one.
         state.counter.send_if_modified(|latest| {
-            let newer = count > *latest;
+            let newer = counter_store::is_newer(count, *latest);
             if newer {
                 *latest = count;
             }
