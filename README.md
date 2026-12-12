@@ -1,5 +1,5 @@
 # small-data
-An Aplication With A Small Amount Of Data
+An Application With A Small Amount Of Data
 
 ## Running locally
 
