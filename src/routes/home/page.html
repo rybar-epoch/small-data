@@ -5,6 +5,9 @@
   <title>small-data</title>
   <script src="/assets/htmx.min.js"></script>
   <script src="/assets/htmx-ext-sse.js"></script>
+  <style>
+    body { text-align: center; }
+  </style>
 </head>
 <body hx-ext="sse">
   <div sse-connect="/counter/events" sse-swap="greeting">
