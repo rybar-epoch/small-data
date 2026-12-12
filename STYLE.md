@@ -20,6 +20,7 @@ hand-format around it.
 askama.toml            template search path: src/routes
 src/
   main.rs              startup only: read config, build the router, serve
+  tls.rs               HTTPS certificate loading (see "Live updates")
   state.rs             AppState, shared by every request
   error.rs             AppError, returned by every fallible handler
   test_support.rs      helpers for route tests
@@ -81,6 +82,7 @@ Name handlers after what they do, using these names where they fit:
 | `create`  | `POST /tickets`          | fragment or redirect  |
 | `update`  | `POST /tickets/{id}`     | fragment              |
 | `delete`  | `DELETE /tickets/{id}`   | fragment or empty     |
+| `events`  | `GET /tickets/events`    | SSE stream            |
 
 Other actions take a verb named after the path segment, as in
 `POST /counter/increment` → `increment`.
@@ -122,16 +124,44 @@ values. Never use it on a plain string.
 ## htmx
 
 - **Page vs fragment:** a `GET` that a browser navigates to returns a full
-  page. A request made by htmx returns only the fragment it replaces.
+  page. A request made by htmx returns only the fragment it replaces, or
+  no content when the change arrives over SSE (see
+  [Live updates](#live-updates-sse)).
 - **Methods:** `GET` must not change state. Use `POST` for changes (or `PUT` /
   `DELETE` where it's clearer).
 - **Swap targets:** a fragment's root element carries the `id` that htmx
   targets, and the trigger uses `hx-swap="outerHTML"`, so swapping the same
   fragment in again keeps working.
-- **htmx itself** is vendored in `src/routes/assets/` and embedded in the
-  binary. Pages load it from `/assets/htmx.min.js`. To upgrade, replace the
-  file, update the version comment in `assets/mod.rs`, and give the version
-  in the commit message. Don't load scripts from CDNs.
+- **htmx and its extensions** are vendored in `src/routes/assets/` and
+  embedded in the binary. Pages load them from `/assets/`. To upgrade one,
+  replace the file, update its version comment in `assets/mod.rs`, and give
+  the version in the commit message. Don't load scripts from CDNs.
+
+### Live updates (SSE)
+
+When something one user does should show up on other users' pages, push it
+with server-sent events through the htmx SSE extension.
+
+- **The stream belongs to its resource**, at `GET /<resource>/events`, with a
+  handler named `events`. Name each event after the fragment it carries
+  (`greeting`), and send fragments that are complete HTML.
+- **Send the current state on connect**, then each change. Pages that
+  reconnect after a dropped connection then catch up without a reload.
+- **The stream is the only source of updates.** A request that changes shared
+  state returns `204 No Content`, and its trigger uses `hx-swap="none"`; the
+  page that made the change gets it from the stream like every other page.
+  This keeps updates in order: otherwise a slow response could overwrite a
+  newer value that already arrived over the stream.
+- **Publish changes through state, not from handlers to clients.** Hold the
+  value in `AppState` in a `tokio::sync::watch` channel (or `broadcast`, if
+  every event matters and not just the latest value); handlers change it,
+  and each stream subscribes to it.
+- **Never swap the element that holds `sse-connect`**: replacing it closes
+  the connection. Put `sse-swap` on it or inside it and swap its contents.
+- **Always serve HTTPS, so browsers use HTTP/2.** Over HTTP/1.1, browsers
+  allow 6 connections per site, and each open tab holds a stream, so a 7th
+  tab would stall. Don't add a plain-HTTP mode. If a proxy terminates TLS in
+  front of the app, it must speak HTTP/2 to browsers.
 
 ## Handlers and errors
 

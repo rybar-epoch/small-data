@@ -27,3 +27,6 @@ rustc-ice-*.txt
 # Added by cargo
 
 /target
+
+# Self-signed development certificate, created by the server on first run
+/.dev-certs

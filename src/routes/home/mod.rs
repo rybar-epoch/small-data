@@ -1,7 +1,5 @@
 //! `/`: the home page.
 
-use std::sync::atomic::Ordering;
-
 use askama::Template;
 use axum::{Router, extract::State, response::Html, routing::get};
 
@@ -22,7 +20,7 @@ struct PageTemplate {
 
 /// GET / : the full page.
 async fn page(State(state): State<AppState>) -> Result<Html<String>, AppError> {
-    let count = state.counter.load(Ordering::Relaxed);
+    let count = *state.counter.borrow();
     let page = PageTemplate {
         greeting: GreetingTemplate { count },
     };

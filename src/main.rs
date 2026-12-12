@@ -3,19 +3,28 @@ mod routes;
 mod state;
 #[cfg(test)]
 mod test_support;
+mod tls;
+
+use std::net::SocketAddr;
 
 use state::AppState;
 
 #[tokio::main]
 async fn main() {
-    let port = std::env::var("PORT").unwrap_or_else(|_| "3000".to_string());
-    let addr = format!("127.0.0.1:{port}");
+    let port: u16 = match std::env::var("PORT") {
+        Ok(port) => port
+            .parse()
+            .unwrap_or_else(|e| panic!("invalid PORT {port:?}: {e}")),
+        Err(_) => 3000,
+    };
+    let addr = SocketAddr::from(([127, 0, 0, 1], port));
 
     let app = routes::router(AppState::default());
+    let tls = tls::config().await;
 
-    let listener = tokio::net::TcpListener::bind(&addr)
+    println!("Listening on https://localhost:{port}");
+    axum_server::bind_rustls(addr, tls)
+        .serve(app.into_make_service())
         .await
-        .unwrap_or_else(|e| panic!("failed to bind {addr}: {e}"));
-    println!("Listening on http://{addr}");
-    axum::serve(listener, app).await.expect("server error");
+        .unwrap_or_else(|e| panic!("server error on {addr}: {e}"));
 }

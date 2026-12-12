@@ -1,29 +1,54 @@
-//! `/counter/*`: the server-side counter N.
-
-use std::sync::atomic::Ordering;
+//! `/counter/*`: the server-side counter N, and its live-update stream.
 
 use askama::Template;
-use axum::{Router, extract::State, response::Html, routing::post};
+use axum::{
+    Router,
+    extract::State,
+    http::StatusCode,
+    response::sse::{Event, KeepAlive, Sse},
+    routing::{get, post},
+};
+use tokio_stream::{Stream, StreamExt, wrappers::WatchStream};
 
-use crate::{error::AppError, state::AppState};
+use crate::state::AppState;
 
 #[cfg(test)]
 mod tests;
 
 pub fn router() -> Router<AppState> {
-    Router::new().route("/counter/increment", post(increment))
+    Router::new()
+        .route("/counter/events", get(events))
+        .route("/counter/increment", post(increment))
 }
 
-/// Fragment: the greeting heading. Its root element carries `id="greeting"`,
-/// the target that htmx swaps.
+/// Fragment: the greeting heading, sent by `events` and embedded in the home
+/// page.
 #[derive(Template)]
 #[template(path = "counter/greeting.html")]
 pub struct GreetingTemplate {
     pub count: u64,
 }
 
-/// POST /counter/increment : add one to N, return the new greeting fragment.
-async fn increment(State(state): State<AppState>) -> Result<Html<String>, AppError> {
-    let count = state.counter.fetch_add(1, Ordering::Relaxed) + 1;
-    Ok(Html(GreetingTemplate { count }.render()?))
+/// POST /counter/increment : add one to N.
+///
+/// Returns no content: every page, including the one that sent this request,
+/// gets the new greeting from `events`. A single source of updates means they
+/// arrive in order, so a slow response can't overwrite a newer value.
+async fn increment(State(state): State<AppState>) -> StatusCode {
+    state.counter.send_modify(|n| *n += 1);
+    StatusCode::NO_CONTENT
+}
+
+/// GET /counter/events : SSE stream of `greeting` events.
+///
+/// Sends the current greeting on connect, then a new one each time N changes.
+/// If N changes several times between sends, only the latest is sent.
+async fn events(
+    State(state): State<AppState>,
+) -> Sse<impl Stream<Item = Result<Event, askama::Error>>> {
+    let stream = WatchStream::new(state.counter.subscribe()).map(|count| {
+        let html = GreetingTemplate { count }.render()?;
+        Ok(Event::default().event("greeting").data(html))
+    });
+    Sse::new(stream).keep_alive(KeepAlive::default())
 }
