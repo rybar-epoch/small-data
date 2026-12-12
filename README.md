@@ -1,5 +1,5 @@
 # small-data
-A Basic Ticket Aplication With Folders And Related Tickets
+An Aplication With A Small Amount Of Data
 
 ## Running locally
 
