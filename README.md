@@ -20,7 +20,8 @@ in `.dev-certs/`, which your browser will warn about once.
 
 | Variable                 | Default                     | Meaning                    |
 |--------------------------|-----------------------------|----------------------------|
-| `DATABASE_URL`           | the local database (cargo)  | PostgreSQL connection URL  |
+| `COUNTER_STORE`          | `postgres`                  | Where the counter is kept: `postgres`, or `memory` (lost on restart, no database needed) |
+| `DATABASE_URL`           | the local database (cargo)  | PostgreSQL connection URL; unused when `COUNTER_STORE=memory` |
 | `PORT`                   | `3000`                      | HTTPS port                 |
 | `TLS_CERT` / `TLS_KEY`   | self-signed, in `.dev-certs/` | PEM certificate and key  |
 

@@ -10,7 +10,7 @@ use tower::ServiceExt;
 
 use crate::{
     db,
-    test_support::{app, send},
+    test_support::{app, app_in_memory, send},
 };
 
 #[sqlx::test]
@@ -20,6 +20,18 @@ async fn increment_returns_no_content_and_updates_page(db: PgPool) {
     let (status, body) = send(&app, "POST", "/counter/increment").await;
     assert_eq!(status, StatusCode::NO_CONTENT);
     assert_eq!(body, "");
+
+    send(&app, "POST", "/counter/increment").await;
+    let (_, body) = send(&app, "GET", "/").await;
+    assert!(body.contains("Hello, World 2!"));
+}
+
+#[tokio::test]
+async fn increment_with_memory_store_updates_page() {
+    let app = app_in_memory().await;
+
+    let (status, _) = send(&app, "POST", "/counter/increment").await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
 
     send(&app, "POST", "/counter/increment").await;
     let (_, body) = send(&app, "GET", "/").await;

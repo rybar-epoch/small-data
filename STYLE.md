@@ -26,6 +26,7 @@ migrations/            SQL migrations, applied at startup
 src/
   main.rs              startup only: read config, build the router, serve
   tls.rs               HTTPS certificate loading (see "Live updates")
+  counter_store.rs     CounterStore: the counter in PostgreSQL or in memory
   db/
     mod.rs             connect() and the embedded migrations
     <table>.rs         every query on one table
@@ -196,6 +197,10 @@ with server-sent events through the htmx SSE extension.
 - Persistent data lives in the database. A value kept in `AppState` as well
   (like the counter, for live updates) is a copy: write to the database
   first, then update the copy.
+- The counter is the one exception: `COUNTER_STORE=memory` keeps it in a
+  `CounterStore::Memory` instead, for running without a database. Handlers
+  use `CounterStore`'s methods, never `db::counter` directly, so they work
+  with either store.
 
 ## Database
 

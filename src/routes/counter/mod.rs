@@ -10,7 +10,7 @@ use axum::{
 };
 use tokio_stream::{Stream, StreamExt, wrappers::WatchStream};
 
-use crate::{db, error::AppError, state::AppState};
+use crate::{error::AppError, state::AppState};
 
 #[cfg(test)]
 mod tests;
@@ -36,11 +36,11 @@ pub struct GreetingTemplate {
 /// arrive in order, so a slow response can't overwrite a newer value.
 ///
 /// The work runs in its own task. If the client disconnects, the server
-/// cancels this handler, but the task carries on: otherwise the UPDATE could
-/// commit while the cancelled handler never publishes the new value.
+/// cancels this handler, but the task carries on: otherwise the new value could
+/// be stored while the cancelled handler never publishes the new value.
 async fn increment(State(state): State<AppState>) -> Result<StatusCode, AppError> {
     tokio::spawn(async move {
-        let count = db::counter::increment(&state.db).await?;
+        let count = state.counter_store.increment().await?;
         // Concurrent increments can finish out of order: never replace a
         // newer value with an older one.
         state.counter.send_if_modified(|latest| {
